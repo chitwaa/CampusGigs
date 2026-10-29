@@ -111,31 +111,6 @@ async function addUser(e) {
   if (r) { closeModal(); go('users'); }
 }
 
-/* ---------------- DATA TOOLS (backup / restore / reset) ---------------- */
-function exportData() {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([Local.exportJSON()], { type: 'application/json' }));
-  a.download = 'campusgigs-backup-' + new Date().toISOString().slice(0, 10) + '.json';
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  toast('Backup downloaded', 'ok');
-}
-function importData() {
-  const i = document.createElement('input'); i.type = 'file'; i.accept = 'application/json,.json';
-  i.onchange = async () => {
-    const f = i.files[0]; if (!f) return;
-    if (!confirm('Replace all current data with this backup?')) return;
-    if (await run(async () => Local.importJSON(await f.text()), 'Backup restored')) afterDataReplace();
-  };
-  i.click();
-}
-async function resetData() {
-  if (confirm('Erase all data in this browser and restore the demo data?') && await run(async () => Local.reset(), 'Demo data restored')) afterDataReplace();
-}
-async function afterDataReplace() {
-  try { S.user = await api('/me'); S.cats = await api('/categories'); go(S.view); } catch { logout(); }
-}
-// keep several open tabs in sync
-window.addEventListener('storage', e => {
-  if ((e.key === Local.key || e.key === null) && S.user && !document.querySelector('#modal > *')) { Local.reload(); go(S.view); }
-});
+/* ---------------- DATA TOOLS (removed — data now lives in the database) ---------------- */
+// Export, import, and reset were localStorage-only features.
+// Database backups are managed via Neon's dashboard or pg_dump.

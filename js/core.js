@@ -1,5 +1,6 @@
 /* App state, the api() wrapper, toasts and the modal */
 const S = { token: localStorage.getItem('cg_token'), user: null, cats: [], view: null, portal: 'student', mode: 'login', filter: 'ALL', q: '', sort: 'mix', mf: 'all', mq: '', uq: '' };
+
 /* "Due in 3 days" style label + colour */
 function dueInfo(d) {
   const n = Math.round((new Date(d + 'T00:00:00') - new Date(new Date().toDateString())) / 864e5);
@@ -10,15 +11,37 @@ function dueInfo(d) {
   return { t: `Due in ${n} days · ${fmt(d)}`, c: 'text-slate-500' };
 }
 
-/* Same calls as before, answered by the local store instead of a server */
+/* API base URL: empty string means same origin (works on Vercel and locally with `vercel dev`) */
+const API_BASE = '';
+
+/**
+ * Make an API request to the backend.
+ * Sends/receives JSON. Attaches the JWT token from localStorage.
+ * Throws an error (with .status) on non-2xx responses.
+ */
 async function api(path, o = {}) {
-  try {
-    return Local.handle(o.method || 'GET', path, o.body || {}, S.token);
-  } catch (e) {
-    if (e.status === 401 && S.user) logout();
-    throw e;
+  const method = o.method || 'GET';
+  const headers = { 'Content-Type': 'application/json' };
+  if (S.token) headers['Authorization'] = 'Bearer ' + S.token;
+
+  const res = await fetch(API_BASE + '/api' + path, {
+    method,
+    headers,
+    body: method !== 'GET' && method !== 'HEAD' ? JSON.stringify(o.body || {}) : undefined
+  });
+
+  let data;
+  try { data = await res.json(); } catch { data = {}; }
+
+  if (!res.ok) {
+    const err = new Error(data.error || 'Something went wrong');
+    err.status = res.status;
+    if (err.status === 401 && S.user) logout();
+    throw err;
   }
+  return data;
 }
+
 const run = async (fn, okMsg) => { try { const r = await fn(); if (okMsg) toast(okMsg, 'ok'); return r; } catch (e) { toast(e.message, 'err'); } };
 
 function toast(msg, type = 'info') {

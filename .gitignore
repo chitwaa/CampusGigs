@@ -1,0 +1,9 @@
+node_modules/
+.env.local
+.env
+.vercel/
+*.log
+
+# Neon agent skills (AI assistant context files — optional to commit)
+# .agents/
+# skills-lock.json

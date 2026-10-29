@@ -55,7 +55,7 @@ const VIEWS = {
     const bars = (rows, color) => rows.map(r => { const p = t.gigs ? Math.round(r.n / t.gigs * 100) : 0;
       return `<div class="mb-3"><div class="flex justify-between text-xs font-semibold mb-1"><span class="capitalize">${esc(r.name)}</span><span class="text-slate-500">${r.n} (${p}%)</span></div>
       <div class="h-2 rounded-full bg-slate-100"><div class="h-2 rounded-full ${color}" style="width:${p}%"></div></div></div>`; }).join('');
-    return `<div>${head('Admin overview', 'A live look at gigs, bids and people on campus.', `<div class="flex gap-2 flex-wrap"><button class="btn btn-g btn-sm" onclick="exportData()"><i class="fa-solid fa-download"></i>Export backup</button><button class="btn btn-g btn-sm" onclick="importData()"><i class="fa-solid fa-upload"></i>Restore backup</button><button class="btn btn-no btn-sm" onclick="resetData()"><i class="fa-solid fa-rotate-left"></i>Reset demo data</button></div>`)}
+    return `<div>${head('Admin overview', 'A live look at gigs, bids and people on campus.')}
       <div class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">${stat('Total gigs', t.gigs, '')}${stat('Market volume', money(t.volume), 'text-emerald-600')}${stat('Applications', t.applications, 'text-indigo-600')}${stat('Users', t.users, 'text-violet-600')}${stat('Completed', t.completed, 'text-sky-600')}</div>
       <div class="grid md:grid-cols-2 gap-5 mb-6"><div class="card p-5"><h3 class="font-bold text-sm mb-4">Gigs by category</h3>${bars(byCategory, 'bg-indigo-500')}</div>
       <div class="card p-5"><h3 class="font-bold text-sm mb-4">Gigs by status</h3>${bars(byStatus, 'bg-emerald-500')}</div></div>
