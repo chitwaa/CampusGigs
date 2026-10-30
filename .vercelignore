@@ -1,8 +1,11 @@
+node_modules/
 db/
 tests/
 test_api.js
-*.md
 .agents/
 skills-lock.json
 .env.local
 .env.local.example
+package-lock.json
+.vercelignore
+.gitignore
