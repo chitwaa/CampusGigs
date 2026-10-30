@@ -48,7 +48,16 @@ function postGigModal() {
 }
 async function postGig(e) {
   e.preventDefault();
-  const r = await run(() => api('/gigs', { method: 'POST', body: { title: formVal('gTitle'), category_id: +formVal('gCat'), pay_amount: +formVal('gPay'), location: formVal('gLoc'), deadline: formVal('gDue'), description: formVal('gDesc') } }), 'Gig posted');
+  clearFieldErrors();
+  const title = formVal('gTitle'), pay = formVal('gPay'), loc = formVal('gLoc'), due = formVal('gDue'), desc = formVal('gDesc');
+  let bad = false;
+  if (!validLen(title, 5, 150)) { showFieldError('gTitle', 'Title must be 5 to 150 characters'); bad = true; }
+  if (!validNum(pay, 1, 100000)) { showFieldError('gPay', 'Pay must be between 1 and 100,000'); bad = true; }
+  if (!validLen(loc, 2, 150)) { showFieldError('gLoc', 'Enter a location'); bad = true; }
+  if (!validDate(due)) { showFieldError('gDue', 'Deadline must be today or later'); bad = true; }
+  if (!validLen(desc, 10, 2000)) { showFieldError('gDesc', 'Description must be at least 10 characters'); bad = true; }
+  if (bad) return;
+  const r = await run(() => api('/gigs', { method: 'POST', body: { title: title.trim(), category_id: +formVal('gCat'), pay_amount: +pay, location: loc.trim(), deadline: due, description: desc.trim() } }), 'Gig posted');
   if (r) { closeModal(); go('mygigs'); }
 }
 function applyModal(id) {
