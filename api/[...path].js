@@ -48,10 +48,16 @@ module.exports = async function handler(req, res) {
     const segments = Array.isArray(req.query.path) ? req.query.path : [req.query.path];
     routePath = '/' + segments.join('/');
   } else {
-    routePath = req.url.replace(/^\/api/, '').split('?')[0] || '/';
+    // Fallback: parse from req.url. Strip /api prefix if present.
+    let url = (req.url || '').split('?')[0];
+    if (url.startsWith('/api')) {
+      routePath = url.slice(4) || '/';
+    } else {
+      routePath = url || '/';
+    }
   }
 
-  const path   = routePath;
+  const path   = routePath || '/';
   const method = req.method.toUpperCase();
   const body   = bodyParsed;
 
