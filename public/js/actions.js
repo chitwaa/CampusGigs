@@ -110,7 +110,13 @@ const setUser = async (id, status) => { if (await run(() => api(`/admin/users/${
 const delCat = async id => { if (await run(() => api(`/admin/categories/${id}`, { method: 'DELETE' }), 'Category deleted')) go('cats'); };
 async function addCat(e) {
   e.preventDefault();
-  if (await run(() => api('/admin/categories', { method: 'POST', body: { name: formVal('cName'), icon: formVal('cIcon') } }), 'Category added')) go('cats');
+  clearFieldErrors();
+  const name = formVal('cName'), icon = formVal('cIcon');
+  let bad = false;
+  if (!validLen(name, 2, 80)) { showFieldError('cName', 'Category name must be 2 to 80 characters'); bad = true; }
+  if (icon && !faIcon(icon)) { showFieldError('cIcon', 'Enter a valid Font Awesome icon name (e.g. fa-camera)'); bad = true; }
+  if (bad) return;
+  if (await run(() => api('/admin/categories', { method: 'POST', body: { name: name.trim(), icon: icon.trim() } }), 'Category added')) go('cats');
 }
 function addUserModal() {
   openModal('Add user', `<form class="space-y-3" onsubmit="addUser(event)">
@@ -122,7 +128,14 @@ function addUserModal() {
 }
 async function addUser(e) {
   e.preventDefault();
-  const r = await run(() => api('/admin/users', { method: 'POST', body: { name: formVal('uName'), email: formVal('uEmail'), password: formVal('uPass'), role: formVal('uRole') } }), 'User created');
+  clearFieldErrors();
+  const name = formVal('uName'), email = formVal('uEmail'), pw = formVal('uPass');
+  let bad = false;
+  if (!validLen(name, 2, 80)) { showFieldError('uName', 'Enter a full name'); bad = true; }
+  if (!validEmail(email)) { showFieldError('uEmail', 'Enter a valid email address'); bad = true; }
+  if (!validLen(pw, 6, 100)) { showFieldError('uPass', 'Password must be at least 6 characters'); bad = true; }
+  if (bad) return;
+  const r = await run(() => api('/admin/users', { method: 'POST', body: { name: name.trim(), email: email.trim(), password: pw, role: formVal('uRole') } }), 'User created');
   if (r) { closeModal(); go('users'); }
 }
 
