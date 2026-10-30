@@ -70,7 +70,13 @@ function applyModal(id) {
 }
 async function applyGig(e, id) {
   e.preventDefault();
-  const r = await run(() => api(`/gigs/${id}/apply`, { method: 'POST', body: { bid_message: formVal('bMsg'), contact_info: formVal('bContact') } }), 'Offer sent. Good luck!');
+  clearFieldErrors();
+  const msg = formVal('bMsg'), contact = formVal('bContact');
+  let bad = false;
+  if (!validLen(msg, 10, 1000)) { showFieldError('bMsg', 'Message must be at least 10 characters'); bad = true; }
+  if (!validLen(contact, 3, 150)) { showFieldError('bContact', 'Enter a valid phone or handle'); bad = true; }
+  if (bad) return;
+  const r = await run(() => api(`/gigs/${id}/apply`, { method: 'POST', body: { bid_message: msg.trim(), contact_info: contact.trim() } }), 'Offer sent. Good luck!');
   if (r) { closeModal(); go('apps'); }
 }
 const completeGig = async id => { if (await run(() => api(`/gigs/${id}/complete`, { method: 'PATCH' }), 'Gig marked completed')) go('mygigs'); };
