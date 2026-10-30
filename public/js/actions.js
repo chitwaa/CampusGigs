@@ -104,10 +104,10 @@ function drawUsers() {
         <td class="text-right">${u.id === S.user.id ? '<span class="text-xs text-slate-400">You</span>' : u.status === 'active'
           ? `<button class="btn btn-no btn-sm" onclick="setUser(${u.id},'suspended')">Suspend</button>` : `<button class="btn btn-ok btn-sm" onclick="setUser(${u.id},'active')">Activate</button>`}</td></tr>`)) : empty('fa-user-slash', 'No users match your search.');
 }
-const modGig = async (id, status) => { if (await run(() => api(`/admin/gigs/${id}`, { method: 'PATCH', body: { status } }), status === 'open' ? 'Gig approved' : 'Gig flagged')) go('gigs'); };
+const modGig = async (id, status) => { const act = status === 'open' ? 'Approve this gig?' : status === 'flagged' ? 'Flag this gig?' : 'Reopen this gig?'; if (confirm(act) && await run(() => api(`/admin/gigs/${id}`, { method: 'PATCH', body: { status } }), status === 'open' ? 'Gig approved' : 'Gig flagged')) go('gigs'); };
 const delGig = async id => { if (confirm('Delete this gig and its bids permanently?') && await run(() => api(`/admin/gigs/${id}`, { method: 'DELETE' }), 'Gig deleted')) go('gigs'); };
-const setUser = async (id, status) => { if (await run(() => api(`/admin/users/${id}`, { method: 'PATCH', body: { status } }), `User ${status}`)) go('users'); };
-const delCat = async id => { if (await run(() => api(`/admin/categories/${id}`, { method: 'DELETE' }), 'Category deleted')) go('cats'); };
+const setUser = async (id, status) => { const act = status === 'suspended' ? 'Suspend this user?' : 'Reactivate this user?'; if (confirm(act) && await run(() => api(`/admin/users/${id}`, { method: 'PATCH', body: { status } }), `User ${status}`)) go('users'); };
+const delCat = async id => { if (confirm('Delete this category?') && await run(() => api(`/admin/categories/${id}`, { method: 'DELETE' }), 'Category deleted')) go('cats'); };
 async function addCat(e) {
   e.preventDefault();
   clearFieldErrors();
