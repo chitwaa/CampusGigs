@@ -55,10 +55,15 @@ module.exports = async function handler(req, res) {
   const method = req.method.toUpperCase();
   const body   = bodyParsed;
 
+  // Debug: log the parsed route (visible in Vercel function logs)
+  console.log(`API ${method} ${path}`);
+
   try {
+    if (!process.env.DATABASE_URL) throw Object.assign(new Error('DATABASE_URL is not set'), { status: 500 });
     const result = await route(method, path, body, req);
     send(res, 200, result);
   } catch (err) {
+    console.error(`API ERROR ${method} ${path}:`, err.message);
     send(res, err.status || 500, { error: err.message || 'Internal server error' });
   }
 };
