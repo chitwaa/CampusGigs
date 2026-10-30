@@ -41,14 +41,13 @@ module.exports = async function handler(req, res) {
     try { bodyParsed = JSON.parse(bodyParsed); } catch { bodyParsed = {}; }
   }
 
-  // Vercel catch-all routes ([...path].js) provide the path segments in req.query.path.
-  // Fall back to stripping /api from req.url for local `vercel dev`.
+  // Vercel rewrites preserve req.url as the original request URL.
+  // For local dev, req.url also works. Try req.query.path as fallback for catch-all routes.
   let routePath;
   if (req.query && req.query.path) {
     const segments = Array.isArray(req.query.path) ? req.query.path : [req.query.path];
     routePath = '/' + segments.join('/');
   } else {
-    // Fallback: parse from req.url. Strip /api prefix if present.
     let url = (req.url || '').split('?')[0];
     if (url.startsWith('/api')) {
       routePath = url.slice(4) || '/';
