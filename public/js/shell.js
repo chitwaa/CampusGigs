@@ -42,6 +42,7 @@ async function submitAuth(e) {
   await enter();
 }
 function logout() {
+  if (!confirm('Are you sure you want to sign out?')) return;
   localStorage.removeItem('cg_token'); S.token = null; S.user = null; S.portal = 'student'; S.mode = 'login';
   S.filter = 'ALL'; S.q = ''; S.sort = 'mix'; S.mf = 'all'; S.mq = ''; S.uq = '';
   closeModal(); renderAuth();
@@ -50,6 +51,7 @@ async function enter() {
   S.cats = await api('/categories');
   S.view = S.user.role === 'admin' ? 'overview' : 'market';
   shell(); go(S.view);
+  toast(`Welcome back, ${S.user.name.split(' ')[0]}`, 'ok');
 }
 
 /* ---------------- SHELL ---------------- */
