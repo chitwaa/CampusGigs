@@ -22,10 +22,6 @@ function renderAuth() {
       </form>
       ${adm ? '' : `<p class="text-sm text-slate-500 mt-4 text-center">${reg ? 'Already have an account?' : 'New here?'}
         <button class="font-semibold text-indigo-600 hover:underline" onclick="S.mode='${reg ? 'login' : 'register'}';renderAuth()">${reg ? 'Sign in' : 'Create an account'}</button></p>`}
-      <div class="mt-6 p-3 rounded-xl bg-white border border-slate-200 text-xs text-slate-500">
-        <div class="font-semibold text-slate-700 mb-1">Demo ${adm ? 'admin' : 'student'} login</div>
-        <button type="button" class="text-indigo-600 hover:underline" onclick="fillDemo()">${adm ? 'admin@campus.edu · Admin123!' : 'mutinta.h@campus.edu · Student123!'}</button> (click to fill)
-      </div>
     </div></div></div>`;
 }
 function fillDemo() {
