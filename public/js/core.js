@@ -59,3 +59,25 @@ function openModal(title, body) {
 }
 const closeModal = () => $('#modal').innerHTML = '';
 const formVal = id => document.getElementById(id).value;
+
+/* ---------------- INPUT VALIDATION ---------------- */
+const validEmail = e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e).trim());
+const validLen = (v, min, max) => { const s = String(v ?? '').trim(); return s.length >= min && s.length <= max; };
+const validNum = (v, min, max) => { const n = Number(v); return !isNaN(n) && n >= min && n <= max; };
+const validDate = d => { const dt = new Date(d + 'T00:00:00'); return !isNaN(dt.getTime()) && dt >= new Date(new Date().toDateString()); };
+const faIcon = i => /^fa-[a-z0-9-]+$/.test(String(i).trim());
+function showFieldError(id, msg) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.style.borderColor = '#ef4444';
+  el.style.boxShadow = '0 0 0 3px rgba(239,68,68,.15)';
+  const lbl = el.previousElementSibling;
+  const errId = id + '-err';
+  let span = document.getElementById(errId);
+  if (!span) { span = document.createElement('span'); span.id = errId; span.className = 'text-red-600 text-xs mt-1 block'; lbl?.after(span); }
+  span.textContent = msg;
+}
+function clearFieldErrors() {
+  document.querySelectorAll('[id$="-err"]').forEach(e => e.remove());
+  document.querySelectorAll('.inp').forEach(e => { e.style.borderColor = ''; e.style.boxShadow = ''; });
+}

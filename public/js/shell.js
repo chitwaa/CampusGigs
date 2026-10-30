@@ -26,9 +26,16 @@ function renderAuth() {
 }
 async function submitAuth(e) {
   e.preventDefault();
+  clearFieldErrors();
   const reg = S.mode === 'register' && S.portal !== 'admin';
-  const body = { email: formVal('aEmail'), password: formVal('aPass'), portal: S.portal };
-  if (reg) body.name = formVal('aName');
+  const email = formVal('aEmail'), pw = formVal('aPass');
+  let bad = false;
+  if (!validEmail(email)) { showFieldError('aEmail', 'Enter a valid email address'); bad = true; }
+  if (!validLen(pw, reg ? 6 : 1, 100)) { showFieldError('aPass', reg ? 'Password must be at least 6 characters' : 'Enter your password'); bad = true; }
+  if (reg && !validLen(formVal('aName'), 2, 80)) { showFieldError('aName', 'Enter your full name'); bad = true; }
+  if (bad) return;
+  const body = { email: email.trim(), password: pw, portal: S.portal };
+  if (reg) body.name = formVal('aName').trim();
   const d = await run(() => api(reg ? '/auth/register' : '/auth/login', { method: 'POST', body }));
   if (!d) return;
   S.token = d.token; S.user = d.user; localStorage.setItem('cg_token', d.token);

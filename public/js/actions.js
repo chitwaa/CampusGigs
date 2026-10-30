@@ -48,7 +48,16 @@ function postGigModal() {
 }
 async function postGig(e) {
   e.preventDefault();
-  const r = await run(() => api('/gigs', { method: 'POST', body: { title: formVal('gTitle'), category_id: +formVal('gCat'), pay_amount: +formVal('gPay'), location: formVal('gLoc'), deadline: formVal('gDue'), description: formVal('gDesc') } }), 'Gig posted');
+  clearFieldErrors();
+  const title = formVal('gTitle'), pay = formVal('gPay'), loc = formVal('gLoc'), due = formVal('gDue'), desc = formVal('gDesc');
+  let bad = false;
+  if (!validLen(title, 5, 150)) { showFieldError('gTitle', 'Title must be 5 to 150 characters'); bad = true; }
+  if (!validNum(pay, 1, 100000)) { showFieldError('gPay', 'Pay must be between 1 and 100,000'); bad = true; }
+  if (!validLen(loc, 2, 150)) { showFieldError('gLoc', 'Enter a location'); bad = true; }
+  if (!validDate(due)) { showFieldError('gDue', 'Deadline must be today or later'); bad = true; }
+  if (!validLen(desc, 10, 2000)) { showFieldError('gDesc', 'Description must be at least 10 characters'); bad = true; }
+  if (bad) return;
+  const r = await run(() => api('/gigs', { method: 'POST', body: { title: title.trim(), category_id: +formVal('gCat'), pay_amount: +pay, location: loc.trim(), deadline: due, description: desc.trim() } }), 'Gig posted');
   if (r) { closeModal(); go('mygigs'); }
 }
 function applyModal(id) {
@@ -61,7 +70,13 @@ function applyModal(id) {
 }
 async function applyGig(e, id) {
   e.preventDefault();
-  const r = await run(() => api(`/gigs/${id}/apply`, { method: 'POST', body: { bid_message: formVal('bMsg'), contact_info: formVal('bContact') } }), 'Offer sent. Good luck!');
+  clearFieldErrors();
+  const msg = formVal('bMsg'), contact = formVal('bContact');
+  let bad = false;
+  if (!validLen(msg, 10, 1000)) { showFieldError('bMsg', 'Message must be at least 10 characters'); bad = true; }
+  if (!validLen(contact, 3, 150)) { showFieldError('bContact', 'Enter a valid phone or handle'); bad = true; }
+  if (bad) return;
+  const r = await run(() => api(`/gigs/${id}/apply`, { method: 'POST', body: { bid_message: msg.trim(), contact_info: contact.trim() } }), 'Offer sent. Good luck!');
   if (r) { closeModal(); go('apps'); }
 }
 const completeGig = async id => { if (await run(() => api(`/gigs/${id}/complete`, { method: 'PATCH' }), 'Gig marked completed')) go('mygigs'); };
@@ -95,7 +110,13 @@ const setUser = async (id, status) => { if (await run(() => api(`/admin/users/${
 const delCat = async id => { if (await run(() => api(`/admin/categories/${id}`, { method: 'DELETE' }), 'Category deleted')) go('cats'); };
 async function addCat(e) {
   e.preventDefault();
-  if (await run(() => api('/admin/categories', { method: 'POST', body: { name: formVal('cName'), icon: formVal('cIcon') } }), 'Category added')) go('cats');
+  clearFieldErrors();
+  const name = formVal('cName'), icon = formVal('cIcon');
+  let bad = false;
+  if (!validLen(name, 2, 80)) { showFieldError('cName', 'Category name must be 2 to 80 characters'); bad = true; }
+  if (icon && !faIcon(icon)) { showFieldError('cIcon', 'Enter a valid Font Awesome icon name (e.g. fa-camera)'); bad = true; }
+  if (bad) return;
+  if (await run(() => api('/admin/categories', { method: 'POST', body: { name: name.trim(), icon: icon.trim() } }), 'Category added')) go('cats');
 }
 function addUserModal() {
   openModal('Add user', `<form class="space-y-3" onsubmit="addUser(event)">
@@ -107,7 +128,14 @@ function addUserModal() {
 }
 async function addUser(e) {
   e.preventDefault();
-  const r = await run(() => api('/admin/users', { method: 'POST', body: { name: formVal('uName'), email: formVal('uEmail'), password: formVal('uPass'), role: formVal('uRole') } }), 'User created');
+  clearFieldErrors();
+  const name = formVal('uName'), email = formVal('uEmail'), pw = formVal('uPass');
+  let bad = false;
+  if (!validLen(name, 2, 80)) { showFieldError('uName', 'Enter a full name'); bad = true; }
+  if (!validEmail(email)) { showFieldError('uEmail', 'Enter a valid email address'); bad = true; }
+  if (!validLen(pw, 6, 100)) { showFieldError('uPass', 'Password must be at least 6 characters'); bad = true; }
+  if (bad) return;
+  const r = await run(() => api('/admin/users', { method: 'POST', body: { name: name.trim(), email: email.trim(), password: pw, role: formVal('uRole') } }), 'User created');
   if (r) { closeModal(); go('users'); }
 }
 
