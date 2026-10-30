@@ -24,12 +24,6 @@ function renderAuth() {
         <button class="font-semibold text-indigo-600 hover:underline" onclick="S.mode='${reg ? 'login' : 'register'}';renderAuth()">${reg ? 'Sign in' : 'Create an account'}</button></p>`}
     </div></div></div>`;
 }
-function fillDemo() {
-  const adm = S.portal === 'admin';
-  if (S.mode === 'register') { S.mode = 'login'; renderAuth(); }
-  $('#aEmail').value = adm ? 'admin@campus.edu' : 'mutinta.h@campus.edu';
-  $('#aPass').value = adm ? 'Admin123!' : 'Student123!';
-}
 async function submitAuth(e) {
   e.preventDefault();
   const reg = S.mode === 'register' && S.portal !== 'admin';
