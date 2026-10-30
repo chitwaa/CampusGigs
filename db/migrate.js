@@ -9,7 +9,10 @@ const path = require('path');
 const { Client } = require('pg');
 
 async function migrate() {
-  const client = new Client({ connectionString: process.env.DATABASE_URL });
+  const client = new Client({
+    connectionString: process.env.DATABASE_URL,
+    ssl: { rejectUnauthorized: false },
+  });
   await client.connect();
   const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
   console.log('Running migration…');

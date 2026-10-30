@@ -1,14 +1,33 @@
 /**
- * Shared Neon database client.
- * Neon's serverless driver uses HTTP under the hood — no persistent TCP connection
- * needed, so it works perfectly inside Vercel's serverless functions.
+ * Shared PostgreSQL connection pool (Supabase).
+ * Uses pg.Pool with Supabase's connection pooler for serverless compatibility.
  */
-const { neon } = require('@neondatabase/serverless');
+const { Pool } = require('pg');
 
-let _sql;
-function getDb() {
-  if (!_sql) _sql = neon(process.env.DATABASE_URL);
-  return _sql;
+let pool;
+function getPool() {
+  if (!pool) {
+    pool = new Pool({
+      connectionString: process.env.DATABASE_URL,
+      ssl: { rejectUnauthorized: false },
+      max: 3,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 10000,
+    });
+  }
+  return pool;
 }
 
-module.exports = { getDb };
+/**
+ * Run a query and return rows directly.
+ * Usage:
+ *   const rows = await query('SELECT * FROM users');
+ *   const [user] = await query('SELECT * FROM users WHERE id = $1', [id]);
+ */
+async function query(text, params) {
+  const p = getPool();
+  const res = await p.query(text, params || []);
+  return res.rows;
+}
+
+module.exports = { getPool, query };

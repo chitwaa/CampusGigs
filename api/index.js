@@ -1,17 +1,15 @@
 /**
  * CampusGigs API — single Vercel Serverless Function.
  * All /api/* requests are routed here via vercel.json rewrites.
- *
- * Routes mirror the original Local.handle() surface so the frontend
- * needs only a URL prefix change (localStorage → real HTTP calls).
+ * Uses Supabase PostgreSQL via the pg package.
  */
 
-const bcrypt     = require('bcryptjs');
-const { getDb }  = require('./_db');
+const bcrypt    = require('bcryptjs');
+const { query } = require('./_db');
 const { sign, requireAuth } = require('./_auth');
 
 /* ------------------------------------------------------------------ */
-/* Tiny helpers                                                         */
+/* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 const fail = (status, msg) => { const e = new Error(msg); e.status = status; throw e; };
 const str  = v => String(v ?? '').trim();
@@ -27,22 +25,23 @@ function cors(res) {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
 }
 
+function pub(user) {
+  return { id: user.id, name: user.name, email: user.email, role: user.role };
+}
+
 /* ------------------------------------------------------------------ */
-/* Main handler                                                         */
+/* Main handler                                                        */
 /* ------------------------------------------------------------------ */
 module.exports = async function handler(req, res) {
   cors(res);
   if (req.method === 'OPTIONS') { res.status(204).end(); return; }
 
-  // Vercel parses JSON bodies automatically when Content-Type is application/json.
-  // For safety, also handle the case where body arrives as a raw string.
   let bodyParsed = req.body || {};
   if (typeof bodyParsed === 'string') {
     try { bodyParsed = JSON.parse(bodyParsed); } catch { bodyParsed = {}; }
   }
 
   // Vercel rewrites preserve req.url as the original request URL.
-  // For local dev, req.url also works. Try req.query.path as fallback for catch-all routes.
   let routePath;
   if (req.query && req.query.path) {
     const segments = Array.isArray(req.query.path) ? req.query.path : [req.query.path];
@@ -60,7 +59,6 @@ module.exports = async function handler(req, res) {
   const method = req.method.toUpperCase();
   const body   = bodyParsed;
 
-  // Debug: log the parsed route (visible in Vercel function logs)
   console.log(`API ${method} ${path}`);
 
   try {
@@ -74,15 +72,15 @@ module.exports = async function handler(req, res) {
 };
 
 /* ------------------------------------------------------------------ */
-/* Router                                                               */
+/* Router                                                              */
 /* ------------------------------------------------------------------ */
 async function route(method, path, body, req) {
-  const sql = getDb();
 
   /* ---- POST /auth/login ---- */
   if (method === 'POST' && path === '/auth/login') {
     const email = str(body.email).toLowerCase();
-    const [user] = await sql`SELECT * FROM users WHERE lower(email) = ${email}`;
+    const rows = await query('SELECT * FROM users WHERE lower(email) = $1', [email]);
+    const user = rows[0];
     if (!user || !(await bcrypt.compare(str(body.password), user.password_hash)))
       fail(401, 'Incorrect email or password');
     if (user.status !== 'active')
@@ -91,7 +89,8 @@ async function route(method, path, body, req) {
       const kind = user.role === 'admin' ? 'an admin' : 'a student';
       fail(403, `This is ${kind} account. Use the ${user.role === 'admin' ? 'Admin' : 'Student'} tab to sign in.`);
     }
-    await sql`INSERT INTO logs (user_id, action, details) VALUES (${user.id}, 'LOGIN', ${`${user.email} signed in as ${user.role}`})`;
+    await query('INSERT INTO logs (user_id, action, details) VALUES ($1, $2, $3)',
+      [user.id, 'LOGIN', `${user.email} signed in as ${user.role}`]);
     return { token: sign(user.id, user.role), user: pub(user) };
   }
 
@@ -102,21 +101,23 @@ async function route(method, path, body, req) {
     const pw    = str(body.password);
     if (!name || !email.includes('@') || pw.length < 6)
       fail(400, 'Enter your name, a valid email and a password of 6+ characters');
-    const [existing] = await sql`SELECT id FROM users WHERE lower(email) = ${email}`;
-    if (existing) fail(409, 'That email is already registered');
+    const existing = await query('SELECT id FROM users WHERE lower(email) = $1', [email]);
+    if (existing.length) fail(409, 'That email is already registered');
     const hash = await bcrypt.hash(pw, 10);
-    const [user] = await sql`
-      INSERT INTO users (name, email, password_hash, role, status)
-      VALUES (${name}, ${email}, ${hash}, 'student', 'active')
-      RETURNING *`;
-    await sql`INSERT INTO logs (user_id, action, details) VALUES (${user.id}, 'REGISTER', ${`New student ${user.email}`})`;
+    const rows = await query(
+      'INSERT INTO users (name, email, password_hash, role, status) VALUES ($1, $2, $3, $4, $5) RETURNING *',
+      [name, email, hash, 'student', 'active']);
+    const user = rows[0];
+    await query('INSERT INTO logs (user_id, action, details) VALUES ($1, $2, $3)',
+      [user.id, 'REGISTER', `New student ${user.email}`]);
     return { token: sign(user.id, user.role), user: pub(user) };
   }
 
   /* ---- GET /me ---- */
   if (method === 'GET' && path === '/me') {
     const { userId } = requireAuth(req);
-    const [user] = await sql`SELECT * FROM users WHERE id = ${userId}`;
+    const rows = await query('SELECT * FROM users WHERE id = $1', [userId]);
+    const user = rows[0];
     if (!user || user.status !== 'active') fail(401, 'Session is no longer valid');
     return pub(user);
   }
@@ -124,21 +125,21 @@ async function route(method, path, body, req) {
   /* ---- GET /categories ---- */
   if (method === 'GET' && path === '/categories') {
     requireAuth(req);
-    return sql`SELECT * FROM categories ORDER BY name`;
+    return query('SELECT * FROM categories ORDER BY name');
   }
 
   /* ---- student: GET /gigs ---- */
   if (method === 'GET' && path === '/gigs') {
     const { userId } = requireAuth(req, ['student']);
-    const gigs = await sql`
+    const gigs = await query(`
       SELECT g.*, c.name AS category, c.icon,
              u.name AS poster_name,
-             EXISTS(SELECT 1 FROM applications a WHERE a.gig_id = g.id AND a.applicant_id = ${userId}) AS applied
+             EXISTS(SELECT 1 FROM applications a WHERE a.gig_id = g.id AND a.applicant_id = $1) AS applied
       FROM gigs g
       JOIN categories c ON c.id = g.category_id
       JOIN users      u ON u.id = g.poster_id
-      WHERE g.status = 'open' AND g.poster_id <> ${userId}
-      ORDER BY g.created_at DESC, g.id DESC`;
+      WHERE g.status = 'open' AND g.poster_id <> $1
+      ORDER BY g.created_at DESC, g.id DESC`, [userId]);
     return gigs.map(g => ({ ...g, applied: g.applied === true || g.applied === 't' }));
   }
 
@@ -148,32 +149,40 @@ async function route(method, path, body, req) {
     const pay = Number(body.pay_amount);
     if (!str(body.title) || !str(body.description) || !(pay > 0) || !body.category_id || !str(body.location) || !str(body.deadline))
       fail(400, 'Fill in every field');
-    const [cat] = await sql`SELECT id FROM categories WHERE id = ${+body.category_id}`;
-    if (!cat) fail(400, 'Choose a valid category');
-    const [gig] = await sql`
+    const cats = await query('SELECT id FROM categories WHERE id = $1', [+body.category_id]);
+    if (!cats.length) fail(400, 'Choose a valid category');
+    const rows = await query(`
       INSERT INTO gigs (poster_id, category_id, title, description, pay_amount, location, deadline, status)
-      VALUES (${userId}, ${+body.category_id}, ${str(body.title).slice(0, 150)}, ${str(body.description)},
-              ${Math.round(pay * 100) / 100}, ${str(body.location).slice(0, 150)}, ${str(body.deadline)}, 'open')
-      RETURNING id`;
-    await sql`INSERT INTO logs (user_id, action, details) VALUES (${userId}, 'INSERT_GIG', ${`Posted gig #${gig.id} "${str(body.title)}"`})`;
-    return { id: gig.id };
+      VALUES ($1, $2, $3, $4, $5, $6, $7, 'open')
+      RETURNING id`,
+      [userId, +body.category_id, str(body.title).slice(0, 150), str(body.description),
+       Math.round(pay * 100) / 100, str(body.location).slice(0, 150), str(body.deadline)]);
+    const gigId = rows[0].id;
+    await query('INSERT INTO logs (user_id, action, details) VALUES ($1, $2, $3)',
+      [userId, 'INSERT_GIG', `Posted gig #${gigId} "${str(body.title)}"`]);
+    return { id: gigId };
   }
 
   /* ---- student: GET /my/gigs ---- */
   if (method === 'GET' && path === '/my/gigs') {
     const { userId } = requireAuth(req, ['student']);
-    const gigs = await sql`
+    const gigs = await query(`
       SELECT g.*, c.name AS category
       FROM gigs g
       JOIN categories c ON c.id = g.category_id
-      WHERE g.poster_id = ${userId}
-      ORDER BY g.created_at DESC, g.id DESC`;
-    const bidsAll = await sql`
+      WHERE g.poster_id = $1
+      ORDER BY g.created_at DESC, g.id DESC`, [userId]);
+
+    if (!gigs.length) return [];
+
+    const gigIds = gigs.map(g => g.id);
+    const bidsAll = await query(`
       SELECT a.*, u.name AS applicant
       FROM applications a
       JOIN users u ON u.id = a.applicant_id
-      WHERE a.gig_id = ANY(${gigs.map(g => g.id)})
-      ORDER BY a.created_at ASC`;
+      WHERE a.gig_id = ANY($1::int[])
+      ORDER BY a.created_at ASC`, [gigIds]);
+
     return gigs.map(g => ({
       ...g,
       bids: bidsAll.filter(b => b.gig_id === g.id).map(b => ({
@@ -188,9 +197,12 @@ async function route(method, path, body, req) {
     const m = method === 'PATCH' && path.match(/^\/gigs\/(\d+)\/complete$/);
     if (m) {
       const { userId } = requireAuth(req, ['student']);
-      const [gig] = await sql`UPDATE gigs SET status='completed' WHERE id=${+m[1]} AND poster_id=${userId} AND status='open' RETURNING id`;
-      if (!gig) fail(404, 'Gig not found or not yours');
-      await sql`INSERT INTO logs (user_id, action, details) VALUES (${userId}, 'COMPLETE_GIG', ${`Completed gig #${gig.id}`})`;
+      const rows = await query(
+        `UPDATE gigs SET status='completed' WHERE id=$1 AND poster_id=$2 AND status='open' RETURNING id`,
+        [+m[1], userId]);
+      if (!rows.length) fail(404, 'Gig not found or not yours');
+      await query('INSERT INTO logs (user_id, action, details) VALUES ($1, $2, $3)',
+        [userId, 'COMPLETE_GIG', `Completed gig #${rows[0].id}`]);
       return { ok: true };
     }
   }
@@ -200,16 +212,19 @@ async function route(method, path, body, req) {
     const m = method === 'POST' && path.match(/^\/gigs\/(\d+)\/apply$/);
     if (m) {
       const { userId } = requireAuth(req, ['student']);
-      const [gig] = await sql`SELECT * FROM gigs WHERE id = ${+m[1]}`;
+      const gigs = await query('SELECT * FROM gigs WHERE id = $1', [+m[1]]);
+      const gig = gigs[0];
       if (!gig || gig.status !== 'open') fail(404, 'This gig is no longer open');
       if (gig.poster_id === userId) fail(400, 'You cannot apply to your own gig');
       if (!str(body.bid_message) || !str(body.contact_info)) fail(400, 'Fill in every field');
-      const [existing] = await sql`SELECT id FROM applications WHERE gig_id=${+m[1]} AND applicant_id=${userId}`;
-      if (existing) fail(409, 'You have already applied to this gig');
-      await sql`
+      const existing = await query('SELECT id FROM applications WHERE gig_id=$1 AND applicant_id=$2', [+m[1], userId]);
+      if (existing.length) fail(409, 'You have already applied to this gig');
+      await query(`
         INSERT INTO applications (gig_id, applicant_id, bid_message, contact_info, status)
-        VALUES (${+m[1]}, ${userId}, ${str(body.bid_message)}, ${str(body.contact_info).slice(0, 150)}, 'pending')`;
-      await sql`INSERT INTO logs (user_id, action, details) VALUES (${userId}, 'INSERT_APPLICATION', ${`Applied to gig #${+m[1]}`})`;
+        VALUES ($1, $2, $3, $4, 'pending')`,
+        [+m[1], userId, str(body.bid_message), str(body.contact_info).slice(0, 150)]);
+      await query('INSERT INTO logs (user_id, action, details) VALUES ($1, $2, $3)',
+        [userId, 'INSERT_APPLICATION', `Applied to gig #${+m[1]}`]);
       return { ok: true };
     }
   }
@@ -217,28 +232,29 @@ async function route(method, path, body, req) {
   /* ---- student: GET /my/applications ---- */
   if (method === 'GET' && path === '/my/applications') {
     const { userId } = requireAuth(req, ['student']);
-    return sql`
+    return query(`
       SELECT a.*, g.title, g.pay_amount, u.name AS poster_name
       FROM applications a
       JOIN gigs  g ON g.id = a.gig_id
       JOIN users u ON u.id = g.poster_id
-      WHERE a.applicant_id = ${userId}
-      ORDER BY a.created_at DESC, a.id DESC`;
+      WHERE a.applicant_id = $1
+      ORDER BY a.created_at DESC, a.id DESC`, [userId]);
   }
 
-  /* ---- student: PATCH /applications/:id ---- (accept/reject a bid on your gig) */
+  /* ---- student: PATCH /applications/:id (accept/reject) ---- */
   {
     const m = method === 'PATCH' && path.match(/^\/applications\/(\d+)$/);
     if (m) {
       const { userId } = requireAuth(req, ['student']);
       if (!['accepted', 'rejected'].includes(body.status)) fail(400, 'Invalid status');
-      const [app] = await sql`
-        UPDATE applications a SET status=${body.status}
+      const rows = await query(`
+        UPDATE applications a SET status=$1
         FROM gigs g
-        WHERE a.id=${+m[1]} AND a.gig_id=g.id AND g.poster_id=${userId}
-        RETURNING a.id`;
-      if (!app) fail(404, 'Application not found or not on your gig');
-      await sql`INSERT INTO logs (user_id, action, details) VALUES (${userId}, 'UPDATE_APPLICATION', ${`Application #${+m[1]} ${body.status}`})`;
+        WHERE a.id=$2 AND a.gig_id=g.id AND g.poster_id=$3
+        RETURNING a.id`, [body.status, +m[1], userId]);
+      if (!rows.length) fail(404, 'Application not found or not on your gig');
+      await query('INSERT INTO logs (user_id, action, details) VALUES ($1, $2, $3)',
+        [userId, 'UPDATE_APPLICATION', `Application #${+m[1]} ${body.status}`]);
       return { ok: true };
     }
   }
@@ -248,23 +264,26 @@ async function route(method, path, body, req) {
     const m = method === 'DELETE' && path.match(/^\/gigs\/(\d+)$/);
     if (m && !path.includes('admin')) {
       const { userId } = requireAuth(req, ['student']);
-      const [gig] = await sql`DELETE FROM gigs WHERE id=${+m[1]} AND poster_id=${userId} RETURNING id`;
-      if (!gig) fail(404, 'Gig not found or not yours');
-      await sql`INSERT INTO logs (user_id, action, details) VALUES (${userId}, 'DELETE_GIG', ${`Removed own gig #${+m[1]}`})`;
+      const rows = await query('DELETE FROM gigs WHERE id=$1 AND poster_id=$2 RETURNING id', [+m[1], userId]);
+      if (!rows.length) fail(404, 'Gig not found or not yours');
+      await query('INSERT INTO logs (user_id, action, details) VALUES ($1, $2, $3)',
+        [userId, 'DELETE_GIG', `Removed own gig #${+m[1]}`]);
       return { ok: true };
     }
   }
 
-  /* ---- student: DELETE /applications/:id ---- (withdraw bid) */
+  /* ---- student: DELETE /applications/:id (withdraw) ---- */
   {
     const m = method === 'DELETE' && path.match(/^\/applications\/(\d+)$/);
     if (m) {
       const { userId } = requireAuth(req, ['student']);
-      const [app] = await sql`SELECT * FROM applications WHERE id=${+m[1]} AND applicant_id=${userId}`;
+      const rows = await query('SELECT * FROM applications WHERE id=$1 AND applicant_id=$2', [+m[1], userId]);
+      const app = rows[0];
       if (!app) fail(404, 'Application not found');
       if (app.status !== 'pending') fail(400, 'Only pending bids can be withdrawn');
-      await sql`DELETE FROM applications WHERE id=${+m[1]}`;
-      await sql`INSERT INTO logs (user_id, action, details) VALUES (${userId}, 'WITHDRAW_APPLICATION', ${`Withdrew bid on gig #${app.gig_id}`})`;
+      await query('DELETE FROM applications WHERE id=$1', [+m[1]]);
+      await query('INSERT INTO logs (user_id, action, details) VALUES ($1, $2, $3)',
+        [userId, 'WITHDRAW_APPLICATION', `Withdrew bid on gig #${app.gig_id}`]);
       return { ok: true };
     }
   }
@@ -276,35 +295,35 @@ async function route(method, path, body, req) {
   /* ---- admin: GET /admin/stats ---- */
   if (method === 'GET' && path === '/admin/stats') {
     requireAuth(req, ['admin']);
-    const [totals] = await sql`
+    const totalsRows = await query(`
       SELECT
         (SELECT COUNT(*) FROM gigs)::int                              AS gigs,
-        (SELECT COALESCE(SUM(pay_amount),0) FROM gigs)::float        AS volume,
+        (SELECT COALESCE(SUM(pay_amount),0) FROM gigs)::float         AS volume,
         (SELECT COUNT(*) FROM applications)::int                     AS applications,
         (SELECT COUNT(*) FROM users)::int                            AS users,
-        (SELECT COUNT(*) FROM gigs WHERE status='completed')::int    AS completed`;
-    const byCategory = await sql`
+        (SELECT COUNT(*) FROM gigs WHERE status='completed')::int    AS completed`);
+    const totals = totalsRows[0];
+    const byCategory = await query(`
       SELECT c.name, COUNT(g.id)::int AS n
       FROM categories c LEFT JOIN gigs g ON g.category_id = c.id
-      GROUP BY c.name ORDER BY n DESC, c.name`;
-    const byStatus = await sql`
-      SELECT status AS name, COUNT(*)::int AS n FROM gigs GROUP BY status`;
-    const logs = await sql`
+      GROUP BY c.name ORDER BY n DESC, c.name`);
+    const byStatus = await query(`SELECT status AS name, COUNT(*)::int AS n FROM gigs GROUP BY status`);
+    const logs = await query(`
       SELECT l.*, u.name AS user_name
       FROM logs l LEFT JOIN users u ON u.id = l.user_id
-      ORDER BY l.id DESC LIMIT 25`;
+      ORDER BY l.id DESC LIMIT 25`);
     return { totals, byCategory, byStatus, logs };
   }
 
   /* ---- admin: GET /admin/gigs ---- */
   if (method === 'GET' && path === '/admin/gigs') {
     requireAuth(req, ['admin']);
-    return sql`
+    return query(`
       SELECT g.*, c.name AS category, u.name AS poster_name
       FROM gigs g
       JOIN categories c ON c.id = g.category_id
       JOIN users      u ON u.id = g.poster_id
-      ORDER BY g.created_at DESC, g.id DESC`;
+      ORDER BY g.created_at DESC, g.id DESC`);
   }
 
   /* ---- admin: PATCH /admin/gigs/:id ---- */
@@ -313,9 +332,10 @@ async function route(method, path, body, req) {
     if (m) {
       const { userId } = requireAuth(req, ['admin']);
       if (!['open', 'flagged', 'completed'].includes(body.status)) fail(400, 'Invalid status');
-      const [gig] = await sql`UPDATE gigs SET status=${body.status} WHERE id=${+m[1]} RETURNING id`;
-      if (!gig) fail(404, 'Gig not found');
-      await sql`INSERT INTO logs (user_id, action, details) VALUES (${userId}, 'MODERATE_GIG', ${`Gig #${+m[1]} set to ${body.status}`})`;
+      const rows = await query('UPDATE gigs SET status=$1 WHERE id=$2 RETURNING id', [body.status, +m[1]]);
+      if (!rows.length) fail(404, 'Gig not found');
+      await query('INSERT INTO logs (user_id, action, details) VALUES ($1, $2, $3)',
+        [userId, 'MODERATE_GIG', `Gig #${+m[1]} set to ${body.status}`]);
       return { ok: true };
     }
   }
@@ -325,9 +345,10 @@ async function route(method, path, body, req) {
     const m = method === 'DELETE' && path.match(/^\/admin\/gigs\/(\d+)$/);
     if (m) {
       const { userId } = requireAuth(req, ['admin']);
-      const [gig] = await sql`DELETE FROM gigs WHERE id=${+m[1]} RETURNING id`;
-      if (!gig) fail(404, 'Gig not found');
-      await sql`INSERT INTO logs (user_id, action, details) VALUES (${userId}, 'DELETE_GIG', ${`Deleted gig #${+m[1]}`})`;
+      const rows = await query('DELETE FROM gigs WHERE id=$1 RETURNING id', [+m[1]]);
+      if (!rows.length) fail(404, 'Gig not found');
+      await query('INSERT INTO logs (user_id, action, details) VALUES ($1, $2, $3)',
+        [userId, 'DELETE_GIG', `Deleted gig #${+m[1]}`]);
       return { ok: true };
     }
   }
@@ -335,7 +356,7 @@ async function route(method, path, body, req) {
   /* ---- admin: GET /admin/users ---- */
   if (method === 'GET' && path === '/admin/users') {
     requireAuth(req, ['admin']);
-    return sql`SELECT id, name, email, role, status, created_at FROM users ORDER BY created_at DESC`;
+    return query('SELECT id, name, email, role, status, created_at FROM users ORDER BY created_at DESC');
   }
 
   /* ---- admin: POST /admin/users ---- */
@@ -347,11 +368,13 @@ async function route(method, path, body, req) {
     const role  = body.role || 'student';
     if (!name || !email.includes('@') || pw.length < 6 || !['student', 'admin'].includes(role))
       fail(400, 'Enter a name, valid email, role and a 6+ character password');
-    const [existing] = await sql`SELECT id FROM users WHERE lower(email) = ${email}`;
-    if (existing) fail(409, 'That email is already registered');
+    const existing = await query('SELECT id FROM users WHERE lower(email) = $1', [email]);
+    if (existing.length) fail(409, 'That email is already registered');
     const hash = await bcrypt.hash(pw, 10);
-    await sql`INSERT INTO users (name, email, password_hash, role, status) VALUES (${name}, ${email}, ${hash}, ${role}, 'active')`;
-    await sql`INSERT INTO logs (user_id, action, details) VALUES (${userId}, 'INSERT_USER', ${`Created ${role} ${email}`})`;
+    await query('INSERT INTO users (name, email, password_hash, role, status) VALUES ($1, $2, $3, $4, $5)',
+      [name, email, hash, role, 'active']);
+    await query('INSERT INTO logs (user_id, action, details) VALUES ($1, $2, $3)',
+      [userId, 'INSERT_USER', `Created ${role} ${email}`]);
     return { ok: true };
   }
 
@@ -362,9 +385,10 @@ async function route(method, path, body, req) {
       const { userId } = requireAuth(req, ['admin']);
       if (+m[1] === userId) fail(400, 'You cannot change your own account here');
       if (!['active', 'suspended'].includes(body.status)) fail(400, 'Invalid status');
-      const [user] = await sql`UPDATE users SET status=${body.status} WHERE id=${+m[1]} RETURNING id`;
-      if (!user) fail(404, 'User not found');
-      await sql`INSERT INTO logs (user_id, action, details) VALUES (${userId}, 'UPDATE_USER', ${`User #${+m[1]} set to ${body.status}`})`;
+      const rows = await query('UPDATE users SET status=$1 WHERE id=$2 RETURNING id', [body.status, +m[1]]);
+      if (!rows.length) fail(404, 'User not found');
+      await query('INSERT INTO logs (user_id, action, details) VALUES ($1, $2, $3)',
+        [userId, 'UPDATE_USER', `User #${+m[1]} set to ${body.status}`]);
       return { ok: true };
     }
   }
@@ -374,10 +398,12 @@ async function route(method, path, body, req) {
     const { userId } = requireAuth(req, ['admin']);
     const name = str(body.name);
     if (!name) fail(400, 'Enter a category name');
-    const [existing] = await sql`SELECT id FROM categories WHERE lower(name) = ${name.toLowerCase()}`;
-    if (existing) fail(409, 'That category already exists');
-    await sql`INSERT INTO categories (name, icon) VALUES (${name.slice(0, 80)}, ${str(body.icon) || 'fa-tag'})`;
-    await sql`INSERT INTO logs (user_id, action, details) VALUES (${userId}, 'INSERT_CATEGORY', ${`Added ${name}`})`;
+    const existing = await query('SELECT id FROM categories WHERE lower(name) = $1', [name.toLowerCase()]);
+    if (existing.length) fail(409, 'That category already exists');
+    await query('INSERT INTO categories (name, icon) VALUES ($1, $2)',
+      [name.slice(0, 80), str(body.icon) || 'fa-tag']);
+    await query('INSERT INTO logs (user_id, action, details) VALUES ($1, $2, $3)',
+      [userId, 'INSERT_CATEGORY', `Added ${name}`]);
     return { ok: true };
   }
 
@@ -386,20 +412,14 @@ async function route(method, path, body, req) {
     const m = method === 'DELETE' && path.match(/^\/admin\/categories\/(\d+)$/);
     if (m) {
       const { userId } = requireAuth(req, ['admin']);
-      const [inUse] = await sql`SELECT id FROM gigs WHERE category_id = ${+m[1]} LIMIT 1`;
-      if (inUse) fail(409, 'This item is still in use');
-      await sql`DELETE FROM categories WHERE id = ${+m[1]}`;
-      await sql`INSERT INTO logs (user_id, action, details) VALUES (${userId}, 'DELETE_CATEGORY', ${`Deleted category #${+m[1]}`})`;
+      const inUse = await query('SELECT id FROM gigs WHERE category_id = $1 LIMIT 1', [+m[1]]);
+      if (inUse.length) fail(409, 'This item is still in use');
+      await query('DELETE FROM categories WHERE id = $1', [+m[1]]);
+      await query('INSERT INTO logs (user_id, action, details) VALUES ($1, $2, $3)',
+        [userId, 'DELETE_CATEGORY', `Deleted category #${+m[1]}`]);
       return { ok: true };
     }
   }
 
   fail(404, 'Not found');
-}
-
-/* ------------------------------------------------------------------ */
-/* Helpers                                                              */
-/* ------------------------------------------------------------------ */
-function pub(user) {
-  return { id: user.id, name: user.name, email: user.email, role: user.role };
 }

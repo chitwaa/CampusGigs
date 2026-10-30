@@ -6,16 +6,21 @@
  */
 require('./env');
 const bcrypt = require('bcryptjs');
-const { neon } = require('@neondatabase/serverless');
-
-const sql = neon(process.env.DATABASE_URL);
+const { Client } = require('pg');
 
 const day  = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 const ago  = n => new Date(Date.now() - n * 864e5).toISOString();
 const hash = pw => bcrypt.hashSync(pw, 10);
 
 async function seed() {
+  const client = new Client({
+    connectionString: process.env.DATABASE_URL,
+    ssl: { rejectUnauthorized: false },
+  });
+  await client.connect();
   console.log('Seeding…');
+
+  const q = (text, params) => client.query(text, params || []);
 
   /* ---- users ---- */
   const users = [
@@ -33,12 +38,13 @@ async function seed() {
 
   const userIds = {};
   for (const u of users) {
-    const [row] = await sql`
-      INSERT INTO users (name, email, password_hash, role, status, created_at)
-      VALUES (${u.name}, ${u.email}, ${hash(u.pw)}, ${u.role}, ${u.status}, ${ago(u.d)})
-      ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name
-      RETURNING id, email`;
-    userIds[u.email] = row.id;
+    const res = await q(
+      `INSERT INTO users (name, email, password_hash, role, status, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name
+       RETURNING id, email`,
+      [u.name, u.email, hash(u.pw), u.role, u.status, ago(u.d)]);
+    userIds[u.email] = res.rows[0].id;
   }
   console.log('  Users done');
 
@@ -54,12 +60,12 @@ async function seed() {
   ];
   const catIds = {};
   for (const [name, icon] of cats) {
-    const [row] = await sql`
-      INSERT INTO categories (name, icon)
-      VALUES (${name}, ${icon})
-      ON CONFLICT (name) DO UPDATE SET icon = EXCLUDED.icon
-      RETURNING id, name`;
-    catIds[name] = row.id;
+    const res = await q(
+      `INSERT INTO categories (name, icon) VALUES ($1, $2)
+       ON CONFLICT (name) DO UPDATE SET icon = EXCLUDED.icon
+       RETURNING id, name`,
+      [name, icon]);
+    catIds[name] = res.rows[0].id;
   }
   console.log('  Categories done');
 
@@ -97,18 +103,18 @@ async function seed() {
 
   const gigIds = {};
   for (const [poster_id, category_id, title, description, pay_amount, location, deadline, status, daysAgo] of gigDefs) {
-    const [row] = await sql`
-      INSERT INTO gigs (poster_id, category_id, title, description, pay_amount, location, deadline, status, created_at)
-      VALUES (${poster_id}, ${category_id}, ${title}, ${description}, ${pay_amount}, ${location}, ${deadline}, ${status}, ${ago(daysAgo)})
-      ON CONFLICT DO NOTHING
-      RETURNING id, title`;
-    if (row) gigIds[row.title] = row.id;
+    const res = await q(
+      `INSERT INTO gigs (poster_id, category_id, title, description, pay_amount, location, deadline, status, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       ON CONFLICT DO NOTHING
+       RETURNING id, title`,
+      [poster_id, category_id, title, description, pay_amount, location, deadline, status, ago(daysAgo)]);
+    if (res.rows.length) gigIds[res.rows[0].title] = res.rows[0].id;
   }
   console.log('  Gigs done');
 
   /* ---- applications ---- */
   const appDefs = [
-    // [gig_title, applicant_email, bid_message, contact_info, status, daysAgo]
     ['Python Data Structures Homework Help',      'k.zimba@campus.edu',   'Hi! I am a senior CS major and TA for CS201. I can walk you through binary trees today.', 'k.zimba@campus.edu / Discord: kzimba_dev', 'pending',  4],
     ['Calculus II Exam Prep Sessions',            'k.zimba@campus.edu',   'I scored an A in Calc II and tutor first years. Happy to start this week.',                'k.zimba@campus.edu',                      'pending',  5],
     ['Calculus II Exam Prep Sessions',            'n.sikazwe@campus.edu', 'I have my old notes and past papers ready. Can meet any afternoon.',                       '+260 97 000 1122',                         'pending',  4],
@@ -132,17 +138,20 @@ async function seed() {
     const gig_id = gigIds[gigTitle];
     const applicant_id = userIds[appEmail];
     if (!gig_id || !applicant_id) continue;
-    await sql`
-      INSERT INTO applications (gig_id, applicant_id, bid_message, contact_info, status, created_at)
-      VALUES (${gig_id}, ${applicant_id}, ${bid_message}, ${contact_info}, ${status}, ${ago(daysAgo)})
-      ON CONFLICT (gig_id, applicant_id) DO NOTHING`;
+    await q(
+      `INSERT INTO applications (gig_id, applicant_id, bid_message, contact_info, status, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (gig_id, applicant_id) DO NOTHING`,
+      [gig_id, applicant_id, bid_message, contact_info, status, ago(daysAgo)]);
   }
   console.log('  Applications done');
 
   /* ---- logs ---- */
-  await sql`INSERT INTO logs (user_id, action, details) VALUES (${userIds['admin@campus.edu']}, 'INITIALIZE_DATABASE', 'Demo data seeded') ON CONFLICT DO NOTHING`;
+  await q('INSERT INTO logs (user_id, action, details) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+    [userIds['admin@campus.edu'], 'INITIALIZE_DATABASE', 'Demo data seeded']);
   console.log('  Logs done');
 
+  await client.end();
   console.log('Seed complete ✓');
 }
 
