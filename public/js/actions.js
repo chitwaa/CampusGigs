@@ -79,10 +79,10 @@ async function applyGig(e, id) {
   const r = await run(() => api(`/gigs/${id}/apply`, { method: 'POST', body: { bid_message: msg.trim(), contact_info: contact.trim() } }), 'Offer sent. Good luck!');
   if (r) { closeModal(); go('apps'); }
 }
-const completeGig = async id => { if (await run(() => api(`/gigs/${id}/complete`, { method: 'PATCH' }), 'Gig marked completed')) go('mygigs'); };
+const completeGig = async id => { if (confirm('Mark this gig as completed?') && await run(() => api(`/gigs/${id}/complete`, { method: 'PATCH' }), 'Gig marked completed')) go('mygigs'); };
 const removeGig = async id => { if (confirm('Delete this gig and all its bids?') && await run(() => api(`/gigs/${id}`, { method: 'DELETE' }), 'Gig deleted')) go('mygigs'); };
 const withdrawBid = async id => { if (confirm('Withdraw this bid?') && await run(() => api(`/applications/${id}`, { method: 'DELETE' }), 'Bid withdrawn')) go('apps'); };
-const setBid = async (id, status) => { if (await run(() => api(`/applications/${id}`, { method: 'PATCH', body: { status } }), `Bid ${status}`)) go('mygigs'); };
+const setBid = async (id, status) => { const act = status === 'accepted' ? 'Accept' : 'Reject'; if (confirm(`${act} this bid?`) && await run(() => api(`/applications/${id}`, { method: 'PATCH', body: { status } }), `Bid ${status}`)) go('mygigs'); };
 
 /* ---------------- ADMIN ACTIONS ---------------- */
 function drawAdminGigs() {
